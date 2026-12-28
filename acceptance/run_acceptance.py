@@ -1,6 +1,6 @@
 """三组用例验收脚本（正常 / 变化 / 异常）；正式路径必须调用真实模型。
 
-输出 acceptance/result.json 与 acceptance/report.md，作为 L3 第 4 项与 5b 的运行原件模板。
+输出 acceptance/result.json 与 acceptance/report.md，作为运行原件模板。
 未配置真实模型时不运行、不伪造通过。
 """
 from __future__ import annotations
