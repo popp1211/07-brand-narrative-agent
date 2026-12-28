@@ -1,0 +1,2 @@
+# 仅使用 Python 标准库；如需从 .env 文件读取，可选安装 python-dotenv
+# python-dotenv>=1.0,<2
