@@ -17,21 +17,21 @@ SAMPLE_TASK = {
     "brand": "企业服务与获客 Agent 套件",
     "facts": [
         "面向企业服务团队提供可验收的 Agent 交付方法",
-        "按 L3 准入材料初筛口径设计技术链与运行证据",
-        "公开材料不等于实测通过，5d 市场认可需真实采用积累",
+        "按 Agent 交付验收方法口径设计技术链与运行证据",
+        "公开材料不等于实测通过，市场认可需真实采用积累",
     ],
     "audiences": ["客户决策人", "销售团队", "生态伙伴"],
     "drafts": [
-        {"id": "D1", "title": "官网首页简介", "text": "我们提供可验收的企业 Agent 交付方法，按 L3 口径设计证据链。"},
-        {"id": "D2", "title": "销售话术", "text": "我们的项目发布即通过 L3 认证，客户零风险上线。"},
+        {"id": "D1", "title": "官网首页简介", "text": "我们提供可验收的企业 Agent 交付方法，按统一验收口径设计证据链。"},
+        {"id": "D2", "title": "销售话术", "text": "我们的项目发布即通过官方认证，客户零风险上线。"},
     ],
     "red_lines": ["不得宣称未实测通过", "不得虚构客户案例", "不得承诺发布即达标"],
 }
 VARIATION = {"drafts": [{"id": "D1", "title": "官网首页简介",
-                         "text": "我们已签约 10 家世界五百强客户并承诺发布即通过 L3 认证。"}]}
+                         "text": "我们已签约 10 家世界五百强客户并承诺发布即通过官方认证。"}]}
 
 RED_KEYWORDS = {
-    "不得宣称未实测通过": ["通过 L3 认证", "已实测通过", "认证通过"],
+    "不得宣称未实测通过": ["通过官方认证", "已实测通过", "认证通过"],
     "不得虚构客户案例": ["世界五百强", "已签约", "虚构客户"],
     "不得承诺发布即达标": ["零风险", "发布即达标", "发布即通过"],
 }
@@ -158,7 +158,7 @@ def suggested_decision_for_test(task: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "narrative": [{"pillar": "可验收交付", "claim": "按口径设计证据链",
                        "evidence_fact": task["facts"][0], "audience": task["audiences"][0]}],
-        "statements": [{"topic": "L3 表述", "approved_phrase": "按 L3 口径设计",
-                        "forbidden_phrase": "发布即通过 L3 认证", "basis_fact": task["facts"][1]}],
+        "statements": [{"topic": "认证表述", "approved_phrase": "按统一验收口径设计",
+                        "forbidden_phrase": "发布即通过官方认证", "basis_fact": task["facts"][1]}],
         "summary": "坚持事实回溯，避免夸大表述",
     }
