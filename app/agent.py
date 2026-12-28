@@ -37,6 +37,7 @@ class OpenAICompatClient:
         self.model = model or os.getenv("OPENAI_MODEL", "gpt-4o-mini")
         self.timeout = timeout
         self.max_retries = max_retries
+        self.calls = []
         if not self.api_key:
             raise AgentError("MISSING_API_KEY",
                              "未配置 OPENAI_API_KEY，正式路径必须有真实模型参与",
@@ -51,6 +52,7 @@ class OpenAICompatClient:
         }
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         last = None
+        started = time.monotonic()
         for attempt in range(self.max_retries + 1):
             try:
                 req = Request(
@@ -66,7 +68,15 @@ class OpenAICompatClient:
                 with urlopen(req, timeout=self.timeout) as resp:
                     data = json.load(resp)
                 content = data["choices"][0]["message"]["content"]
-                return parse_json_object(content)
+                parsed = parse_json_object(content)
+                self.calls.append({
+                    "at": datetime.now(timezone(timedelta(hours=8))).isoformat(),
+                    "model": self.model,
+                    "latency_ms": round((time.monotonic() - started) * 1000, 1),
+                    "usage": data.get("usage") or {},
+                    "prompt_chars": len(system) + len(user),
+                })
+                return parsed
             except HTTPError as exc:
                 detail = exc.read().decode("utf-8", "replace")[:400]
                 last = f"HTTP {exc.code}: {detail}"
@@ -159,6 +169,55 @@ def require_keys(obj: Dict[str, Any], keys: Tuple[str, ...], step: str):
                          "检查模型结构化输出字段要求，或换用支持 json_object 的模型")
 
 
+REQUIRED_STEPS = ("input_validation", "model_decision", "tool_execution",
+                  "model_review", "delivery")
+
+
+def verify_delivery(final: Dict[str, Any], out_dir: Path, steps: list,
+                    state_path: Path | None = None) -> Dict[str, Any]:
+    """交付门禁：核对必需产物、量化指标与状态步骤，缺任一项即拒绝标记完成。"""
+    problems = []
+    for name in ("result.json", "metrics.json", "report.md"):
+        p = out_dir / name
+        if not p.exists() or p.stat().st_size == 0:
+            problems.append("缺少或为空的交付文件：" + name)
+    if state_path is not None and (not state_path.exists() or state_path.stat().st_size == 0):
+        problems.append("缺少状态原件：state.json")
+    metrics = final.get("metrics") or {}
+    if not isinstance(metrics, dict) or not metrics:
+        problems.append("metrics 不是非空对象")
+    else:
+        nums = [v for v in metrics.values()
+                if isinstance(v, (int, float)) and not isinstance(v, bool)]
+        if not nums:
+            problems.append("metrics 未包含可量化数值")
+        elif not any(v > 0 for v in nums):
+            problems.append("metrics 未包含正数量化指标")
+    deliverables = final.get("deliverables") or {}
+    if not isinstance(deliverables, dict) or not deliverables:
+        problems.append("deliverables 不是非空对象")
+    else:
+        for k, v in deliverables.items():
+            if v is None or v == "" or v == {} or v == []:
+                problems.append("交付物字段为空：" + str(k))
+    seen = [s.get("step") for s in steps if isinstance(s, dict) and s.get("status") != "failed"]
+    for step in REQUIRED_STEPS:
+        if step not in seen:
+            problems.append("状态机缺少步骤：" + step)
+    if problems:
+        raise AgentError("DELIVERY_INCOMPLETE",
+                         "交付验收未通过：" + "；".join(problems),
+                         "检查 domain.apply_review / render_report 与 state.json 后重试")
+    return {
+        "checked_at": datetime.now(timezone(timedelta(hours=8))).isoformat(),
+        "artifacts": ["result.json", "metrics.json", "report.md", "state.json"],
+        "metrics_keys": sorted(metrics),
+        "deliverables_keys": sorted(deliverables),
+        "steps": list(REQUIRED_STEPS),
+        "result": "passed",
+    }
+
+
 def run_task(domain: Any, task: Dict[str, Any], out_dir: str | Path,
              client: OpenAICompatClient | None = None, task_id: str | None = None) -> Dict[str, Any]:
     """完整业务闭环：模型决策 -> 工具执行 -> 模型复核 -> 工具落地与验收产物。"""
@@ -213,12 +272,17 @@ def run_task(domain: Any, task: Dict[str, Any], out_dir: str | Path,
                 "base_url": llm.base_url,
                 "mode": "real_model",
                 "review_note": final.get("review_note", ""),
+                "model_calls": getattr(llm, "calls", []),
             },
         }
         (out_dir / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
         (out_dir / "metrics.json").write_text(json.dumps(final["metrics"], ensure_ascii=False, indent=2), encoding="utf-8")
         (out_dir / "report.md").write_text(domain.render_report(result), encoding="utf-8")
         store.commit("delivery", "completed", {"summary": "可验收产物与量化指标已落盘"})
+        check = verify_delivery(final, out_dir, store.state["steps"], store.path)
+        result["steps"] = store.state["steps"]
+        result["evidence"]["delivery_check"] = check
+        (out_dir / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
         return result
     except AgentError as exc:
         store.fail("execution", exc.code, exc.message, exc.fix)
